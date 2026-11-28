@@ -45,6 +45,7 @@ import { sizeLabel, type Attachment } from "@/lib/files";
 import { uploadFile } from "@/lib/upload";
 import { lines } from "@/lib/stream";
 import { speechText } from "@/lib/speech";
+import { parseClockRequest } from "@/lib/clock";
 
 type Source = { title: string; url: string };
 type Message = {
@@ -406,6 +407,7 @@ export default function Workspace() {
         new TextEncoder().encode(JSON.stringify(context)).length > 120000
       )
         context.shift();
+      const clock = !selectedFile ? parseClockRequest(content) : null;
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: await headers(),
@@ -415,6 +417,9 @@ export default function Workspace() {
           chatId: id,
           turnId: message.id,
           mode: coding ? "coding" : "chat",
+          ...(clock && !clock.zone
+            ? { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }
+            : {}),
           language: prefs.language,
           persona: prefs.persona,
           webSearch: web,

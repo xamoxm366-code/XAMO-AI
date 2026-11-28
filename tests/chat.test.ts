@@ -647,3 +647,81 @@ test("original downloads require the owner and a completed upload before Storage
   assert.match((await result.json()).url, /download=example.pdf/);
   assert.equal(signed, true);
 });
+
+test("direct IST time uses the actual clock without calling the model or search", async () => {
+  configure();
+  process.env.ENABLE_WEB_SEARCH = "true";
+  providerStub();
+  const base = globalThis.fetch;
+  let quotaChecked = false;
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (url.includes("generativelanguage.googleapis.com") || url.includes("tavily.com"))
+      throw new Error("A direct clock request must not call an AI or search provider");
+    if (url.includes("consume_chat_quota")) quotaChecked = true;
+    return base(input, init);
+  };
+  const before = new Date();
+  const response = await POST(request({
+    messages: [{ role: "user", content: "GIMME TIME IN IST" }],
+    webSearch: true, stream: true,
+  }, true));
+  const after = new Date();
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.preview, false);
+  assert.deepEqual(body.sources, []);
+  assert.equal(quotaChecked, true);
+  const formats = [before, after].map((time) => new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Kolkata", dateStyle: "full", timeStyle: "long",
+  }).format(time));
+  assert.ok(formats.some((time) => body.text.includes(time)), body.text);
+  assert.match(body.text, /India \(IST\)/);
+});
+
+test("direct clock works without provider keys and still denies suspended accounts", async () => {
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const query = { messages: [{ role: "user", content: "What time is it?" }], timeZone: "America/New_York" };
+  const result = await POST(request(query));
+  assert.equal(result.status, 200);
+  assert.match((await result.json()).text, /America\/New_York/);
+  configure();
+  providerStub({ banned: true });
+  assert.equal((await POST(request(query, true))).status, 401);
+});
+
+test("clock replies are archived and still obey pause and quota controls", async () => {
+  configure();
+  process.env.ENABLE_WEB_SEARCH = "false";
+  providerStub();
+  const base = globalThis.fetch;
+  const operations: { method?: string; body: Record<string, unknown> }[] = [];
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (url.includes("/rest/v1/xamo_turns")) {
+      operations.push({
+        method: init?.method,
+        body: JSON.parse(String(init?.body)),
+      });
+    }
+    return base(input, init);
+  };
+  const query = {
+    messages: [{ role: "user", content: "time in IST" }],
+    chatId: "00000000-0000-4000-8000-000000000090",
+    turnId: "00000000-0000-4000-8000-000000000091",
+    webSearch: true,
+  };
+  const response = await POST(request(query, true));
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(operations[0].body.prompt, "time in IST");
+  assert.equal(operations[1].body.answer, body.text);
+  assert.match(body.text, /India \(IST\)/);
+  providerStub({ allowed: false });
+  assert.equal((await POST(request(query, true))).status, 429);
+  providerStub({ aiEnabled: false });
+  assert.equal((await POST(request(query, true))).status, 503);
+});

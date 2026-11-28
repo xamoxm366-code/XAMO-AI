@@ -30,6 +30,7 @@ export const chatSchema = z
     chatId: z.uuid().optional(),
     turnId: z.uuid().optional(),
     mode: z.enum(["chat", "coding"]).default("chat"),
+    timeZone: z.string().max(100).optional(),
     webSearch: z.boolean().default(false),
     stream: z.boolean().default(false),
     speed: z.enum(["fast", "thorough"]).default("fast"),
