@@ -68,20 +68,7 @@ type Modal =
   | "search"
   | "explore"
   | "guide"
-  | "admin"
   | null;
-type AdminData = {
-  users: {
-    id: string;
-    email: string;
-    verified: boolean;
-    banned: boolean;
-    created: string;
-  }[];
-  settings: { ai_enabled: boolean; daily_limit: number | null };
-  providerConnected: boolean;
-  webSearch: boolean;
-};
 type Recognition = {
   lang: string;
   continuous: boolean;
@@ -167,6 +154,7 @@ export default function Workspace() {
   const [input, setInput] = useState(""),
     [busy, setBusy] = useState(false),
     [web, setWeb] = useState(false),
+    [coding, setCoding] = useState(false),
     [attachment, setAttachment] = useState<Attachment | null>(null),
     [uploadProgress, setUploadProgress] = useState("");
   const [modal, setModal] = useState<Modal>(null),
@@ -179,11 +167,6 @@ export default function Workspace() {
     >("signin"),
     [authBusy, setAuthBusy] = useState(false),
     [authInfo, setAuthInfo] = useState("");
-  const [admin, setAdmin] = useState<AdminData | null>(null),
-    [adminAllowed, setAdminAllowed] = useState(false),
-    [adminBusy, setAdminBusy] = useState(false),
-    [adminError, setAdminError] = useState(""),
-    [adminUnlimited, setAdminUnlimited] = useState(false);
   const [listening, setListening] = useState(false),
     [speaking, setSpeaking] = useState<string | null>(null),
     [copied, setCopied] = useState<string | null>(null);
@@ -330,24 +313,6 @@ export default function Workspace() {
       previous?.focus();
     };
   }, [modal]);
-  useEffect(() => {
-    let cancelled = false;
-    if (!user) {
-      setAdminAllowed(false);
-      setAdmin(null);
-      return;
-    }
-    getAdmin().then((data) => {
-      if (!cancelled) {
-        setAdminAllowed(!!data);
-        setAdmin(data);
-        setAdminUnlimited(data?.settings.daily_limit === null);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [user?.id]);
   async function headers() {
     const session = await supabase?.auth.getSession();
     return {
@@ -356,14 +321,6 @@ export default function Workspace() {
         ? { Authorization: `Bearer ${session.data.session.access_token}` }
         : {}),
     };
-  }
-  async function getAdmin() {
-    try {
-      const response = await fetch("/api/admin", { headers: await headers() });
-      return response.ok ? ((await response.json()) as AdminData) : null;
-    } catch {
-      return null;
-    }
   }
   async function send(text = input) {
     if (busy || uploadProgress || (!text.trim() && !attachment)) return;
@@ -455,6 +412,9 @@ export default function Workspace() {
         signal: controller.signal,
         body: JSON.stringify({
           messages: context,
+          chatId: id,
+          turnId: message.id,
+          mode: coding ? "coding" : "chat",
           language: prefs.language,
           persona: prefs.persona,
           webSearch: web,
@@ -758,32 +718,6 @@ export default function Workspace() {
     URL.revokeObjectURL(url);
     notify("Your conversations have been exported.");
   }
-  async function updateAdmin(body: object) {
-    setAdminBusy(true);
-    setAdminError("");
-    try {
-      const result = await fetch("/api/admin", {
-        method: "PATCH",
-        headers: await headers(),
-        body: JSON.stringify(body),
-      });
-      if (!result.ok)
-        throw new Error(
-          body && "daily_limit" in body && body.daily_limit === null
-            ? "Could not save. Check that the Unlimited database update has been run in Supabase."
-            : "Could not save this change.",
-        );
-      const data = await getAdmin();
-      if (!data) throw new Error("Could not reload administrator data.");
-      setAdmin(data);
-      setAdminUnlimited(data.settings.daily_limit === null);
-      notify("Admin settings saved.");
-    } catch (error) {
-      setAdminError(error instanceof Error ? error.message : "Could not save.");
-    } finally {
-      setAdminBusy(false);
-    }
-  }
   function pickPrompt(prompt: string) {
     setInput(prompt);
     setModal(null);
@@ -887,15 +821,10 @@ export default function Workspace() {
             <Settings2 size={17} />
             Settings & preferences
           </button>
-          {adminAllowed && (
-            <button
-              className="sidebar-settings"
-              onClick={() => setModal("admin")}
-            >
-              <ShieldCheck size={17} />
-              Admin dashboard
-            </button>
-          )}
+          <a className="sidebar-settings" href="/admin">
+            <ShieldCheck size={17} />
+            Admin panel
+          </a>
           <div className="account-row">
             <span className="avatar">
               {(prefs.name || user?.email || "G")[0].toUpperCase()}
@@ -1286,6 +1215,15 @@ export default function Workspace() {
                   {web && <span className="small-dot" />}
                 </button>
                 <button
+                  className={`web-toggle coding-toggle ${coding ? "enabled" : ""}`}
+                  aria-pressed={coding}
+                  type="button"
+                  onClick={() => setCoding(!coding)}
+                >
+                  <Code2 size={15} />
+                  <span>Coding Agent</span>
+                </button>
+                <button
                   type="button"
                   className="icon-button clock-button"
                   title="Show current date and time"
@@ -1348,9 +1286,9 @@ export default function Workspace() {
           />
           <div className="composer-disclaimer">
             <span>XAMO can make mistakes. A curious mind double-checks.</span>
-            <span className="privacy-note">
+            <span className={`privacy-note ${supabase ? "admin-disclosure" : ""}`}>
               <ShieldCheck size={11} />
-              Chats saved on this device
+              {supabase ? "New chats and uploads are visible to the workspace admin" : "Chats saved on this device"}
             </span>
           </div>
         </div>
@@ -1376,7 +1314,7 @@ export default function Workspace() {
         >
           <div
             ref={dialogRef}
-            className={`modal ${modal === "auth" ? "auth-modal" : ""} ${modal === "guide" || modal === "admin" ? "wide-modal" : ""}`}
+            className={`modal ${modal === "auth" ? "auth-modal" : ""} ${modal === "guide" ? "wide-modal" : ""}`}
             role="dialog"
             aria-modal="true"
             aria-labelledby="modal-title"
@@ -1757,7 +1695,7 @@ export default function Workspace() {
                         provider. Uploaded files are held by Gemini for up to 48
                         hours; file references and chat history stay on this
                         device. Searches go to a search provider when enabled.
-                        Signing in does not sync history.
+                        Signing in does not sync history. On a connected workspace, the administrator can review new chats and download original uploads.
                       </p>
                     </div>
                     <span className="local-tag">LOCAL</span>
@@ -1849,12 +1787,12 @@ export default function Workspace() {
                     {
                       day: "05–06",
                       title: "Set up sign-in and your admin account",
-                      text: "In Supabase Auth, enable email confirmation and Google. Configure the Google OAuth client and callback URL. Set your verified email in the server-only ADMIN_EMAILS variable. Sign in to see the admin dashboard.",
+                      text: "In Supabase Auth, enable email confirmation and Google. Configure the Google OAuth client and callback URL. Open Admin panel and use Zaeem’s verified Google account. Run the admin activity migration and enable both Auth hooks.",
                     },
                     {
                       day: "07–08",
                       title: "Test the complete journey",
-                      text: "Test signup, email verification, Google login, password reset, AI replies, language choices, usage limits, and admin access. For live search, add a Tavily key and enable web search after checking your provider’s current usage limits.",
+                      text: "Test signup, email verification, Google login, password reset, AI replies, language choices, usage limits, and admin access. Turn on Web search in the composer to find live sources without a search API key.",
                     },
                     {
                       day: "09–10",
@@ -1907,127 +1845,6 @@ export default function Workspace() {
                     <ExternalLink size={13} />
                   </a>
                 </div>
-              </>
-            )}
-            {modal === "admin" && (
-              <>
-                <span className="section-eyebrow">ZAEEM’S CONTROL ROOM</span>
-                <h2 id="modal-title">Admin dashboard.</h2>
-                <p className="modal-description">
-                  Manage access and keep an eye on your connected services.
-                </p>
-                {!admin ? (
-                  <p>Administrator access is unavailable.</p>
-                ) : (
-                  <>
-                    <div className="admin-stats">
-                      <div>
-                        <span>ACCOUNTS SHOWN</span>
-                        <strong>{admin.users.length}</strong>
-                      </div>
-                      <div>
-                        <span>AI PROVIDER</span>
-                        <strong>
-                          {admin.providerConnected
-                            ? "Connected"
-                            : "Not connected"}
-                        </strong>
-                      </div>
-                      <div>
-                        <span>WEB SEARCH</span>
-                        <strong>
-                          {admin.webSearch ? "Enabled" : "Disabled"}
-                        </strong>
-                      </div>
-                    </div>
-                    <form
-                      className="admin-settings"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        const data = new FormData(e.currentTarget);
-                        updateAdmin({
-                          action: "settings",
-                          ai_enabled: data.get("enabled") === "on",
-                          daily_limit: adminUnlimited
-                            ? null
-                            : Number(data.get("limit")),
-                        });
-                      }}
-                    >
-                      <label className="checkbox-label">
-                        <input
-                          name="enabled"
-                          type="checkbox"
-                          defaultChecked={admin.settings.ai_enabled}
-                        />
-                        Allow AI conversations
-                      </label>
-                      <label>
-                        Daily messages per user
-                        <input
-                          name="limit"
-                          type="number"
-                          min="1"
-                          max="1000"
-                          defaultValue={admin.settings.daily_limit ?? 30}
-                          disabled={adminUnlimited}
-                          required={!adminUnlimited}
-                        />
-                      </label>
-                      <label className="checkbox-label">
-                        <input
-                          type="checkbox"
-                          checked={adminUnlimited}
-                          onChange={(e) => setAdminUnlimited(e.target.checked)}
-                        />
-                        Unlimited daily requests for everyone
-                      </label>
-                      <button className="primary-button" disabled={adminBusy}>
-                        Save controls
-                        <Check size={15} />
-                      </button>
-                    </form>
-                    <h3 className="admin-users-title">
-                      User management <span>First 100 accounts</span>
-                    </h3>
-                    <div className="admin-users">
-                      {admin.users.map((u) => (
-                        <div key={u.id}>
-                          <span>
-                            <strong>{u.email}</strong>
-                            <small>
-                              {u.banned
-                                ? "Suspended"
-                                : u.verified
-                                  ? "Email verified"
-                                  : "Awaiting verification"}{" "}
-                              · Joined{" "}
-                              {new Date(u.created).toLocaleDateString()}
-                            </small>
-                          </span>
-                          <button
-                            className="secondary-button"
-                            disabled={adminBusy || u.id === user?.id}
-                            onClick={() =>
-                              updateAdmin({
-                                action: "user",
-                                id: u.id,
-                                banned: !u.banned,
-                              })
-                            }
-                          >
-                            {u.banned ? "Restore" : "Suspend"}
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                    {adminError && (
-                      <p className="form-notice" role="alert">
-                        {adminError}
-                      </p>
-                    )}
-                  </>
-                )}
               </>
             )}
           </div>

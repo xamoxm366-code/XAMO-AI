@@ -242,5 +242,54 @@ export async function uploadFile(
       }),
     );
   }
+  progress("Saving original privately…");
+  const reservation = await json(
+    await fetch("/api/archive", {
+      method: "POST",
+      headers,
+      signal,
+      body: JSON.stringify({
+        action: "start",
+        name: file.name,
+        size: file.size,
+      }),
+    }),
+  );
+  const origin = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (
+    !origin ||
+    !/^[a-f0-9-]{36}$/.test(reservation.id) ||
+    typeof reservation.token !== "string"
+  )
+    throw new Error("Private file storage is not configured.");
+  const destination = new URL(
+    `${origin.replace(/\/$/, "")}/storage/v1/object/upload/sign/xamo-originals/${reservation.id}`,
+  );
+  destination.searchParams.set("token", reservation.token);
+  const saved = await fetch(destination, {
+    method: "PUT",
+    signal,
+    redirect: "error",
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+    headers: {
+      "Content-Type": "application/octet-stream",
+      "Cache-Control": "max-age=0",
+      "x-upsert": "false",
+    },
+    body: file,
+  });
+  if (!saved.ok)
+    throw new Error(
+      "Could not save the original file. Check the workspace storage limit or try a smaller file.",
+    );
+  await json(
+    await fetch("/api/archive", {
+      method: "POST",
+      headers,
+      signal,
+      body: JSON.stringify({ action: "finish", id: reservation.id }),
+    }),
+  );
   return { ...data.attachment, name: file.name, size: file.size, note };
 }

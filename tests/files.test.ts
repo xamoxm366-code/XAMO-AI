@@ -19,6 +19,7 @@ afterEach(() => {
     "NEXT_PUBLIC_SUPABASE_URL",
     "ALLOW_GUEST_AI",
     "ENABLE_WEB_SEARCH",
+    "TAVILY_API_KEY",
   ]) {
     if (originalEnv[name] === undefined) delete process.env[name];
     else process.env[name] = originalEnv[name];
@@ -61,6 +62,11 @@ function setup(allowed = true) {
         email: "synthetic@example.test",
         email_confirmed_at: "2026-11-01T00:00:00Z",
       });
+    if (url.includes("/rest/v1/xamo_suspended_emails"))
+      return Response.json([]);
+    if (url.includes("xamo_register_actor")) return Response.json(true);
+    if (url.includes("/rest/v1/xamo_turns"))
+      return new Response(null, { status: 204 });
     if (url.includes("/rest/v1/app_settings"))
       return Response.json({ ai_enabled: true, daily_limit: 30 });
     if (url.includes("consume_chat_quota")) return Response.json(allowed);
@@ -370,9 +376,21 @@ test("chat sends native file data, preserves later file context, and rejects for
 });
 test("streaming sends the first answer before completion, excludes thought text, and returns safe sources", async () => {
   setup();
+  process.env.TAVILY_API_KEY = "synthetic-search-key";
   const base = globalThis.fetch;
   let finish!: () => void;
   globalThis.fetch = async (input, init) => {
+    if (String(input) === "https://api.tavily.com/search")
+      return Response.json({
+        results: [
+          {
+            url: "https://example.com",
+            title: "Source",
+            content: "Relevant excerpt",
+          },
+          { url: "javascript:bad", title: "Unsafe", content: "Untrusted" },
+        ],
+      });
     if (String(input).includes(":streamGenerateContent?alt=sse")) {
       assert.equal(
         JSON.parse(String(init?.body)).generationConfig.thinkingConfig
@@ -391,7 +409,7 @@ test("streaming sends the first answer before completion, excludes thought text,
             finish = () => {
               controller.enqueue(
                 encoder.encode(
-                  `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: " continues." }] }, finishReason: "STOP", groundingMetadata: { groundingChunks: [{ web: { uri: "javascript:bad" } }, { web: { uri: "https://example.com", title: "Source" } }] } }] })}\n\n`,
+                  `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: " continues." }] }, finishReason: "STOP" }] })}\n\n`,
                 ),
               );
               controller.close();
@@ -407,6 +425,7 @@ test("streaming sends the first answer before completion, excludes thought text,
     request({
       messages: [{ role: "user", content: "Hello" }],
       stream: true,
+      webSearch: true,
       speed: "thorough",
     }),
   );
@@ -668,4 +687,42 @@ test("8 MB provider granularity uses a file-scoped direct session and validates 
     ).status,
     400,
   );
+});
+
+test("original file completion checks the authenticated owner and object size", async () => {
+  const { POST: archive } = await import("../src/app/api/archive/route");
+  setup();
+  const base = globalThis.fetch;
+  let matchedOwner = false,
+    finalized = false,
+    size = 9;
+  const id = "00000000-0000-4000-8000-000000000009";
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (url.includes("xamo_register_actor")) return Response.json(true);
+    if (url.includes("xamo_uploads")) {
+      if (!matchedOwner) return Response.json([]);
+      assert.match(url, new RegExp(`actor_id=eq.${owner}`));
+      if (init?.method === "PATCH") {
+        finalized = true;
+        return new Response(null, { status: 204 });
+      }
+      return Response.json([{ bytes: 10, completed_at: null }]);
+    }
+    if (url.includes("/storage/v1/object/info/xamo-originals/"))
+      return Response.json({ size });
+    if (
+      init?.method === "DELETE" &&
+      url.includes("/storage/v1/object/xamo-originals")
+    )
+      return Response.json([]);
+    return base(input, init);
+  };
+  assert.equal((await archive(request({ action: "finish", id }))).status, 404);
+  matchedOwner = true;
+  assert.equal((await archive(request({ action: "finish", id }))).status, 422);
+  assert.equal(finalized, false);
+  size = 10;
+  assert.equal((await archive(request({ action: "finish", id }))).status, 200);
+  assert.equal(finalized, true);
 });

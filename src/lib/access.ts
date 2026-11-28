@@ -1,16 +1,12 @@
 import { createHash } from "node:crypto";
 import { NextRequest } from "next/server";
-import { identify, serviceClient } from "./server";
-export class AccessError extends Error {
-  constructor(
-    message: string,
-    public status: number,
-  ) {
-    super(message);
-  }
-}
-export async function actor(req: NextRequest) {
-  const user = await identify(req);
+import type { User } from "@supabase/supabase-js";
+import { requireUserIfToken, serviceClient } from "./server";
+import { AccessError } from "./access-error";
+export { AccessError } from "./access-error";
+export async function actor(req: NextRequest, knownUser?: User | null) {
+  const user =
+    knownUser === undefined ? await requireUserIfToken(req) : knownUser;
   if (user) return user.id;
   if (process.env.ALLOW_GUEST_AI !== "true")
     throw new AccessError(
