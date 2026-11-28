@@ -2312,3 +2312,19 @@ svg {
     animation: none;
   }
 }
+
+a.sidebar-settings { text-decoration: none; }
+
+@media (max-width: 540px) {
+  .composer-tools .clock-button { display: none; }
+  .composer-tools .coding-toggle { white-space: nowrap; }
+}
+
+.composer-disclaimer .admin-disclosure {
+  display: inline-flex;
+  line-height: 1.4;
+  font-size: 10px;
+}
+@media (max-width: 540px) {
+  .composer-disclaimer:has(.admin-disclosure) > span:first-child { display: none; }
+}

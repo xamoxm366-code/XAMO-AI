@@ -20,16 +20,16 @@ Dark chat workspace, conversation search and deletion, local history, preference
 
 <!-- /coderabbit-ai-generated:v1 -->
 - Sign-in, sign-up, Google sign-in, email verification instructions, forgot-password and password-update screens, wired to Supabase when configured.
-- Server-side Gemini adapter, optional Google Search grounding with source links, request validation, and durable daily limits.
-- Server-authorized admin dashboard: enable/pause AI, set daily message limits, list the first 100 accounts, suspend and restore users. Admins cannot read local conversations.
-- Browser speech input and read-aloud controls. Available voices, language quality, and microphone support vary by browser and operating system. Speech services may process audio remotely.
-- Language auto-detection through the model, plus explicit preferences for English, Urdu, Hindi, Arabic, Spanish, French, German, Chinese, Japanese, and Portuguese. Other languages can be requested directly in chat.
+<!-- coderabbit-ai-generated:v1 -->
 
-**Without provider configuration, chats return clearly labeled sample responses. They are not live AI or live web results.** Accounts and the admin dashboard require a configured Supabase project. Chat history stays on this browser and does not sync between accounts or devices. <!-- coderabbit-ai-generated:v1 -->
+<!-- coderabbit-ai-generated-section:v1:d8d7b49295fce91004ec833bf4217bc4664ea5b5126181744c6c9f8db18dc76a -->
 
-<!-- coderabbit-ai-generated-section:v1:e848083e380532e9e5ce8fe20c3d04013820d005621f17cbb364f735140a95d4 -->
+- Gemini chat and Coding Agent mode use the configured model. Coding Agent can draft code, explain bugs, and suggest tests; it does not run code or verify generated answers.
+- Keyless live web search returns current sources and excerpts. With a connected AI model and an eligible session, the answer can synthesize those sources.
+- Zaeem’s Google account can review new chats and download original files from Google, email, and guest users, delete sign-in accounts, and suspend email addresses.
+- Browser speech input and read-aloud are available where supported. Speech services may process audio remotely. The model can detect language or use a selected language preference.
 
-When connected, conversation context and uploaded media or extracted file reports are sent to Gemini. Files expire within 48 hours; local history keeps file names and protected references, not the original file bytes.
+Without a Gemini key, ordinary chats use a labeled preview, while Web search can still retrieve live sources. Users’ chat lists stay on their own devices and do not sync. With the admin migration installed, new prompts and completed replies are also kept on the server. Original uploads stay in the private storage bucket; Gemini’s analysis copy or inspection report still expires within 48 hours. Previously local chats and expired uploads are not backfilled.
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -41,7 +41,13 @@ Aim for a useful, limited beta in 10 days. Free services can support an initial 
 
 <!-- coderabbit-ai-generated-section:v1:6adb69051036664ed1308a8add208a7bb5cd973585d0beeab746c2428ecb8b30 -->
 
-Full Gemini feature parity, perfect speech in every language, and a secure Jarvis-style device assistant are beyond this beta. Image and video generation are excluded. Real-time voice conversations, cross-device history, account deletion, advanced moderation, admin audit logs, and device automation are future work.
+Full Gemini feature parity, perfect speech in every language, and a secure Jarvis-style device assistant are beyond this beta. Image and video generation are excluded. <!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:1e8581d16a977a5c9d0e8a7dc47c4943c24ba2e56e0caf43b6a450cbf0048ae7 -->
+
+Real-time voice conversations, cross-device history, advanced moderation, admin audit logs, and device automation are future work.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -153,7 +159,13 @@ The browser receives only `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_A
 2. Put the key in `GEMINI_API_KEY` in `.env.local`.
 3. `GEMINI_MODEL` defaults to `gemini-3.1-flash-lite`, a model listed in Google’s documentation when this guide was written. Select a currently available text model eligible for your intended plan; availability and quotas change.
 4. Keep `ALLOW_GUEST_AI=false`. Live AI will require a verified account; guest visitors can explore the interface. Before the AI key is connected, guests receive sample replies.
-5. Keep `ENABLE_WEB_SEARCH=false` until Day 7. Search grounding can have separate charges and usage terms.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:1c8fc04b60049e3078accbee7f78564d302c30fe63bccdd1881e3744d8b6380b -->
+
+5. Web search is enabled by default without a search key. Set `ENABLE_WEB_SEARCH=false` to turn it off.
+
+<!-- /coderabbit-ai-generated:v1 -->
 6. Restart the app. Sign up, verify your email, sign in, and ask a question. A real model answer does not carry the preview label.
 7. Check the provider’s usage dashboard. The default app limit is 30 requests per user per UTC day. The app also has input and output limits; provider-side quotas remain essential. Provider attempts, including failed attempts, count toward the app’s limit.
 
@@ -169,47 +181,31 @@ The AI will refuse to run if durable quota storage is missing. Do not remove tha
 6. Copy the Google client ID and secret into the Google provider settings in Supabase and enable the provider. These values do not belong in this app’s public environment variables.
 7. Use **Sign in → Continue with Google**. Confirm you return to your workspace and see the correct account. Public release can require Google’s consent-screen publishing or verification process.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:2c47602861f34da7a8cc3e8a54c7915549c46b5f6634500cee484b6cb2821760 -->
+
 ## Day 6 — Activate Zaeem’s admin panel
 
-1. Set `ADMIN_EMAILS` in `.env.local` to your exact verified account email. For more than one trusted admin, use comma-separated addresses.
-2. Restart the app and sign in with that verified account.
-3. **Admin dashboard** appears in the sidebar only after the server verifies your account and email allowlist.
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:e9338a411d7437d4678feab131d30fb869c8e1b09413361c3bdfb2da564aa077 -->
-
-4. For an existing Supabase database, run `supabase/migrations/20261119_unlimited_daily_limit.sql` in the Supabase SQL Editor once. It preserves the current limit. In the admin dashboard, select **Unlimited daily requests for everyone** and save to remove XAMO’s daily cap, or set a number from 1 to 1,000. Provider quotas and costs still apply.
-5. Test pausing AI, restoring AI, and suspending a separate synthetic test account. The admin screen intentionally disables suspending your currently signed-in account.
-
-<!-- /coderabbit-ai-generated:v1 -->
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:be157498fa2d9b72c19b78d7a3dc36fa6869751a0db018591731ffb29124aa75 -->
-
-6. Test a normal user and a guest: neither should see admin controls, and direct requests to `/api/admin` must return `403`.
+1. On an existing database, apply `supabase/migrations/20261119_unlimited_daily_limit.sql` if not already applied. For a fresh database, run `supabase/schema.sql` first. Then apply `supabase/migrations/20261128_admin_activity.sql`. It creates server-only tables and the private `xamo-originals` bucket. Supabase project storage limits still apply (a project limit below 100 MB restricts uploads).
+2. In **Authentication → Hooks**, enable **Before User Created** with `public.xamo_before_user_created` and **Custom Access Token** with `public.xamo_custom_access_token`. Both are required to block suspended emails across new Google/email registrations, sign-in, and token refresh. The app also checks suspensions on existing sessions.
+3. In **Authentication → URL Configuration**, add the exact app URL ending in `/admin` to the redirect allowlist for local development and production. Keep email confirmation on and manual identity linking disabled.
+4. Open **Admin panel** and choose **Sign in with Zaeem Mehraj’s Google account**. Only a verified Google OAuth session for `xamoxm366@gmail.com` has access. A different Google account or password login has no access.
+5. Use **Accounts** to manage access and AI controls; **Activity** includes guests and retained activity from deleted accounts. Account deletion removes the sign-in account. Stored chats and original uploads remain available for admin review. A suspension survives account deletion until explicitly restored.
+6. Before inviting users, test sign-in as the owner and a second synthetic Google user. Test both Auth hooks by suspending a synthetic email, deleting that test account, and attempting to register again with the same email. Verify a signed-in test account loses access and a guest activity record has no access to the admin API.
 
 <!-- /coderabbit-ai-generated:v1 -->
 
-Service credentials and environment variables are managed through your hosting dashboard; the admin UI does not expose them. Guest preview visitors are not Supabase accounts and do not appear in the user list. Admin user management shows the first 100 accounts in this beta.
-
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:5939c76475158b7a6c9475a283cafb4b0d75a0f6e93e8f1e8bdfaaa1adf12ec9 -->
+<!-- coderabbit-ai-generated-section:v1:7d4fcbf8004cab5f126e0eb66bc87d884f9350c867f6968bee74d4c6ff50b4e2 -->
 
 ## Day 7 — Live information and voice
 
-1. For a limited free search option, create a free [Tavily account](https://app.tavily.com/). Basic searches currently use one credit each; check [current credits and pricing](https://docs.tavily.com/documentation/api-credits) before enabling it.
-2. Add the Tavily key as server-only `TAVILY_API_KEY` in `.env.local` and Vercel's Production environment. Set `ENABLE_WEB_SEARCH=true` in the same environments, then restart locally or redeploy on Vercel. Never share the key or put it in a `NEXT_PUBLIC_` variable.
-3. Turn on **Web search** in the composer. Your question is sent to the search provider; the attached file is excluded from that search query. Search snippets are sent to Gemini to produce the answer. Review the source links and check important claims.
-4. When a Tavily key is configured, XAMO uses Tavily. Without it, enabled search uses Google Search grounding; that feature may need a paid tier and has separate terms, charges, and display requirements. Check [Gemini pricing](https://ai.google.dev/gemini-api/docs/pricing) before enabling it. Failed Tavily requests do not fall back to Google search.
-5. Try microphone dictation and read-aloud in Chrome, with permission granted. Test the specific languages and devices you plan to support. Browser voice controls are not a real-time Gemini voice conversation.
-6. Free credits and AI quotas are limited and shared by everyone using the project. Monitor both dashboards; no provider guarantees unlimited free usage.
-
-
-
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:83a524d308c7a230e8edc113a8f75fd9673268b31fba92a2b89132c1eb07af6f -->
+1. Turn on **Web search** in the composer for current sources. No search or AI key is needed for excerpts and headlines. XAMO queries DuckDuckGo’s HTML search and uses Google News for recent queries or Wikimedia for reference queries. Availability and coverage vary, so check the linked sources. Queries exclude attachment contents.
+2. With Gemini connected, eligible sessions can get a synthesized answer grounded in the retrieved sources. An optional server-only `TAVILY_API_KEY` uses Tavily for those sessions. Gemini and Tavily retain their own usage limits. Search works for guests even when `ALLOW_GUEST_AI` is off.
+3. Toggle **Coding Agent** in the composer and ask for code or a bug fix. Try a real task in your language and run the suggested tests locally. If you want guests to use Gemini, Coding Agent, or file analysis, enable `ALLOW_GUEST_AI` only behind the supported Vercel gateway.
+4. Try browser microphone dictation and read-aloud with permission granted.
 
 <!-- /coderabbit-ai-generated:v1 -->
 

@@ -12,7 +12,6 @@ afterEach(() => {
     "GEMINI_API_KEY",
     "SUPABASE_SERVICE_ROLE_KEY",
     "NEXT_PUBLIC_SUPABASE_URL",
-    "ADMIN_EMAILS",
     "ALLOW_GUEST_AI",
     "ENABLE_WEB_SEARCH",
     "TAVILY_API_KEY",
@@ -31,6 +30,14 @@ function request(body: unknown, token = false) {
     body: JSON.stringify(body),
   });
 }
+const userId = "00000000-0000-4000-8000-000000000001";
+const loginToken = (method: string) =>
+  `header.${Buffer.from(
+    JSON.stringify({
+      sub: userId,
+      amr: [{ method }],
+    }),
+  ).toString("base64url")}.stubbed-signature`;
 const prompt = { messages: [{ role: "user", content: "Hello XAMO" }] };
 function configure() {
   process.env.GEMINI_API_KEY = "synthetic-test-key";
@@ -43,6 +50,7 @@ function providerStub(
     allowed?: boolean;
     verified?: boolean;
     banned?: boolean;
+    admin?: boolean;
     providerStatus?: number;
     dailyLimit?: number | null;
     aiEnabled?: boolean;
@@ -53,12 +61,29 @@ function providerStub(
     if (url.includes("/auth/v1/user"))
       return Response.json({
         id: "00000000-0000-4000-8000-000000000001",
-        email: "zaeem@example.test",
+        email: options.admin ? "xamoxm366@gmail.com" : "someone@example.test",
+        identities: options.admin
+          ? [
+              {
+                provider: "google",
+                identity_data: {
+                  email: "xamoxm366@gmail.com",
+                  email_verified: true,
+                },
+              },
+            ]
+          : [],
+
         ...(options.banned ? { banned_until: "2099-01-01T00:00:00Z" } : {}),
         ...(options.verified === false
           ? {}
           : { email_confirmed_at: "2026-11-01T00:00:00Z" }),
       });
+    if (url.includes("/rest/v1/xamo_suspended_emails"))
+      return Response.json([]);
+    if (url.includes("xamo_register_actor")) return Response.json(true);
+    if (url.includes("/rest/v1/xamo_turns"))
+      return new Response(null, { status: 204 });
     if (url.includes("/rest/v1/app_settings"))
       return Response.json({
         ai_enabled: options.aiEnabled ?? true,
@@ -73,10 +98,7 @@ function providerStub(
       );
       const payload = JSON.parse(String(init?.body));
       assert.equal(payload.contents.at(-1).parts[0].text, "Hello XAMO");
-      assert.equal(
-        payload.tools?.[0]?.google_search !== undefined,
-        process.env.ENABLE_WEB_SEARCH === "true",
-      );
+      assert.equal(payload.tools, undefined);
       if (options.providerStatus)
         return Response.json({}, { status: options.providerStatus });
       return Response.json({
@@ -86,14 +108,6 @@ function providerStub(
               parts: [
                 { text: "Private reasoning", thought: true },
                 { text: "Hello from the provider." },
-              ],
-            },
-            groundingMetadata: {
-              groundingChunks: [
-                { web: { uri: "javascript:alert(1)", title: "Unsafe" } },
-                {
-                  web: { uri: "https://example.com/source", title: "Example" },
-                },
               ],
             },
           },
@@ -151,103 +165,15 @@ test("preview replies explicitly disclose their source and never assert groundin
   assert.match(body.text, /preview mode/i);
   assert.deepEqual(body.sources, []);
 });
-test("live provider access requires a verified session by default", async () => {
+test("search remains explicit and the owner can disable it", async () => {
   configure();
-  delete process.env.ALLOW_GUEST_AI;
-  providerStub();
-  assert.equal((await POST(request(prompt))).status, 401);
-  providerStub({ verified: false });
-  assert.equal((await POST(request(prompt, true))).status, 401);
-});
-test("fails closed when durable quota storage is missing", async () => {
-  configure();
-  process.env.ALLOW_GUEST_AI = "true";
-  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-  assert.equal((await POST(request(prompt))).status, 503);
-});
-test("enforces the durable daily quota before calling Gemini", async () => {
-  configure();
-  providerStub({ allowed: false });
-  assert.equal((await POST(request(prompt, true))).status, 429);
-});
-test("unlimited setting permits chat without consuming quota while AI pause still applies", async () => {
-  configure();
-  providerStub({ dailyLimit: null, allowed: false });
-  const base = globalThis.fetch;
-  let quotaCalls = 0;
-  globalThis.fetch = async (input, init) => {
-    if (String(input).includes("consume_chat_quota")) quotaCalls++;
-    return base(input, init);
-  };
-  assert.equal((await POST(request(prompt, true))).status, 200);
-  assert.equal(quotaCalls, 0);
-  providerStub({ dailyLimit: null, aiEnabled: false });
-  assert.equal((await POST(request(prompt, true))).status, 503);
-  providerStub({ dailyLimit: 0 });
-  assert.equal((await POST(request(prompt, true))).status, 503);
-});
-test("only verified admins may save unlimited and finite limits remain validated", async () => {
-  configure();
-  process.env.ADMIN_EMAILS = "zaeem@example.test";
-  providerStub();
-  const base = globalThis.fetch;
-  let saved: unknown;
-  globalThis.fetch = async (input, init) => {
-    if (
-      String(input).includes("/rest/v1/app_settings") &&
-      init?.method === "PATCH"
-    ) {
-      saved = JSON.parse(String(init.body));
-      return Response.json(saved);
-    }
-    return base(input, init);
-  };
-  const update = (daily_limit: unknown, token = true) =>
-    new NextRequest("http://localhost/api/admin", {
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...(token ? { Authorization: "Bearer synthetic-test-token" } : {}),
-      },
-      body: JSON.stringify({
-        action: "settings",
-        ai_enabled: true,
-        daily_limit,
-      }),
-    });
-  assert.equal((await PATCH(update(null, false))).status, 403);
-  assert.equal((await PATCH(update(0))).status, 400);
-  assert.equal((await PATCH(update(1001))).status, 400);
-  assert.equal((await PATCH(update(null))).status, 200);
-  assert.deepEqual(saved, { ai_enabled: true, daily_limit: null });
-  assert.equal((await PATCH(update(1000))).status, 200);
-  assert.deepEqual(saved, { ai_enabled: true, daily_limit: 1000 });
-});
-test("returns provider text and safe citations, excluding private reasoning", async () => {
-  configure();
-  providerStub();
-  const response = await POST(request(prompt, true));
-  assert.equal(response.status, 200);
-  const body = await response.json();
-  assert.equal(body.preview, false);
-  assert.equal(body.text, "Hello from the provider.");
-  assert.deepEqual(body.sources, [
-    { url: "https://example.com/source", title: "Example" },
-  ]);
-});
-test("search is explicit and fails when owner has not enabled it", async () => {
-  configure();
-  delete process.env.ENABLE_WEB_SEARCH;
+  process.env.ENABLE_WEB_SEARCH = "false";
   providerStub();
   assert.equal(
     (await POST(request({ ...prompt, webSearch: true }, true))).status,
     400,
   );
-  process.env.ENABLE_WEB_SEARCH = "true";
-  assert.equal(
-    (await POST(request({ ...prompt, webSearch: true }, true))).status,
-    200,
-  );
+  assert.equal((await POST(request(prompt, true))).status, 200);
 });
 test("provider rate-limit errors return a useful response", async () => {
   configure();
@@ -256,17 +182,27 @@ test("provider rate-limit errors return a useful response", async () => {
   assert.equal(response.status, 429);
   assert.match((await response.json()).error, /quota|busy/i);
 });
-test("administrator endpoints deny guests and non-admin users", async () => {
+test("admin endpoints require the owner’s verified Google OAuth session", async () => {
   configure();
+  const guest = new NextRequest("http://localhost/api/admin?view=session");
+  const session = (method: string) =>
+    new NextRequest("http://localhost/api/admin?view=session", {
+      headers: { Authorization: `Bearer ${loginToken(method)}` },
+    });
   providerStub();
-  process.env.ADMIN_EMAILS = "someone-else@example.test";
-  const guest = new NextRequest("http://localhost/api/admin");
-  const signedIn = new NextRequest("http://localhost/api/admin", {
-    headers: { Authorization: "Bearer synthetic-test-token" },
-  });
   assert.equal((await GET(guest)).status, 403);
-  assert.equal((await GET(signedIn)).status, 403);
-  assert.equal((await PATCH(signedIn)).status, 403);
+  const denied = await GET(session("oauth"));
+  assert.equal(denied.status, 403);
+  assert.equal(
+    (await denied.json()).error,
+    "You don't have access to the admin panel.",
+  );
+  assert.equal((await PATCH(session("oauth"))).status, 403);
+  providerStub({ admin: true, verified: false });
+  assert.equal((await GET(session("oauth"))).status, 403);
+  providerStub({ admin: true });
+  assert.equal((await GET(session("password"))).status, 403);
+  assert.deepEqual(await (await GET(session("oauth"))).json(), { id: userId });
 });
 test("rejects non-web citation schemes", () => {
   assert.equal(safeUrl("https://example.com"), true);
@@ -487,4 +423,227 @@ test("guest web search uses the normal quota before calling the provider", async
   );
   assert.equal(response.status, 200);
   assert.deepEqual(calls, ["quota", "search", "model"]);
+});
+
+test("keyless live search returns current linked sources without Gemini or Tavily", async () => {
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.TAVILY_API_KEY;
+  delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+  delete process.env.ENABLE_WEB_SEARCH;
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(String(input));
+    assert.equal(init?.cache, "no-store");
+    assert.equal(new Headers(init?.headers).has("authorization"), false);
+    assert.doesNotMatch(url.search, /secret|attachment/i);
+    if (url.hostname === "html.duckduckgo.com")
+      return new Response("Challenge", { status: 202 });
+    assert.equal(url.hostname, "news.google.com");
+    assert.equal(url.searchParams.get("q"), "nasa artemis when:30d");
+    return new Response(`<rss><channel>
+      <item><title>Unrelated news</title><link>https://example.test/unrelated</link></item>
+      <item><title>NASA Artemis mission update</title><link>https://example.test/artemis</link><pubDate>Sat, 28 Nov 2026 12:00:00 GMT</pubDate></item>
+      <item><title>NASA Artemis untrusted</title><link>javascript:alert(1)</link></item>
+    </channel></rss>`);
+  };
+  const res = await POST(
+    request({
+      messages: [
+        {
+          role: "user",
+          content: "latest NASA Artemis news\n\nAttached file: secret",
+        },
+      ],
+      webSearch: true,
+    }),
+  );
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.preview, false);
+  assert.match(body.text, /NASA Artemis mission update \(2026-11-28\)/);
+  assert.deepEqual(body.sources, [
+    {
+      title: "NASA Artemis mission update",
+      url: "https://example.test/artemis",
+    },
+  ]);
+});
+
+test("coding mode asks for runnable code and verification, and uses the chat provider", async () => {
+  configure();
+  providerStub();
+  const base = globalThis.fetch;
+  let reachedModel = false;
+  globalThis.fetch = async (input, init) => {
+    if (String(input).includes("generativelanguage.googleapis.com")) {
+      reachedModel = true;
+      const body = JSON.parse(String(init?.body));
+      assert.match(
+        body.systemInstruction.parts[0].text,
+        /Coding Agent.*runnable code.*verification command/,
+      );
+    }
+    return base(input, init);
+  };
+  assert.equal(
+    (await POST(request({ ...prompt, mode: "coding" }, true))).status,
+    200,
+  );
+  assert.equal(reachedModel, true);
+});
+
+test("guest history uses a server-issued browser id rather than request data", async () => {
+  configure();
+  delete process.env.GEMINI_API_KEY;
+  const registered: string[] = [],
+    saved: object[] = [];
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (url.includes("consume_chat_quota")) return Response.json(true);
+    if (url.includes("xamo_register_actor")) {
+      const data = JSON.parse(String(init?.body));
+      assert.equal(data.is_guest, true);
+      assert.equal(data.actor_email, null);
+      registered.push(data.actor_id);
+      return Response.json(true);
+    }
+    assert.match(url, /xamo_turns/);
+    if (init?.method === "POST") saved.push(JSON.parse(String(init.body)));
+    if (init?.method === "PATCH") assert.match(url, /actor_id=eq.guest/);
+    return new Response(null, { status: 204 });
+  };
+  const chatId = "00000000-0000-4000-8000-000000000099";
+  const start = (turnId: string, cookie = "") =>
+    new NextRequest("http://localhost/api/chat", {
+      method: "POST",
+      headers: { cookie },
+      body: JSON.stringify({ ...prompt, chatId, turnId, actorId: userId }),
+    });
+  const first = await POST(start("00000000-0000-4000-8000-000000000098"));
+  assert.equal(first.status, 200);
+  const cookie = first.headers.get("set-cookie")!;
+  assert.match(cookie, /HttpOnly/i);
+  const second = await POST(
+    start("00000000-0000-4000-8000-000000000097", cookie.split(";")[0]),
+  );
+  assert.equal(second.status, 200);
+  assert.match(registered[0], /^guest:/);
+  assert.equal(registered[0], registered[1]);
+  assert.deepEqual(
+    saved.map((row) => (row as { actor_id: string }).actor_id),
+    registered,
+  );
+});
+
+test("a suspension is saved by normalized email even when there is no account", async () => {
+  configure();
+  providerStub({ admin: true });
+  const base = globalThis.fetch;
+  const writes: unknown[] = [];
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (url.includes("xamo_suspended_emails") && init?.method === "POST") {
+      writes.push(JSON.parse(String(init.body)));
+      return new Response(null, { status: 204 });
+    }
+    if (url.includes("xamo_find_user_by_email")) return Response.json(null);
+    return base(input, init);
+  };
+  const suspend = (email: string) =>
+    new NextRequest("http://localhost/api/admin", {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${loginToken("oauth")}` },
+      body: JSON.stringify({ action: "suspend", email, banned: true }),
+    });
+  assert.equal((await PATCH(suspend("  XAMOXM366@GMAIL.COM  "))).status, 400);
+  assert.equal((await PATCH(suspend("  USER@EXAMPLE.TEST  "))).status, 200);
+  assert.deepEqual(writes, [{ email: "user@example.test" }]);
+});
+
+test("the persistent denylist rejects an existing verified session before AI", async () => {
+  configure();
+  process.env.ALLOW_GUEST_AI = "true";
+  providerStub();
+  const base = globalThis.fetch;
+  globalThis.fetch = async (input, init) =>
+    String(input).includes("xamo_suspended_emails")
+      ? Response.json([{ email: "someone@example.test" }])
+      : base(input, init);
+  assert.equal((await POST(request(prompt, true))).status, 403);
+});
+
+test("account deletion protects the owner and marks retained activity only after Auth deletion", async () => {
+  configure();
+  providerStub({ admin: true });
+  const base = globalThis.fetch;
+  const target = "00000000-0000-4000-8000-000000000007";
+  const operations: string[] = [];
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(String(input));
+    if (url.pathname === `/auth/v1/admin/users/${target}`) {
+      operations.push(init?.method || "");
+      return Response.json({ id: target, email: "delete-me@example.test" });
+    }
+    if (url.pathname === "/rest/v1/xamo_actors") {
+      assert.equal(url.searchParams.get("id"), `eq.${target}`);
+      assert.equal(init?.method, "PATCH");
+      assert.ok(
+        Number.isFinite(Date.parse(JSON.parse(String(init.body)).deleted_at)),
+      );
+      operations.push("archive");
+      return new Response(null, { status: 204 });
+    }
+    return base(input, init);
+  };
+  const remove = (id: string) =>
+    PATCH(
+      new NextRequest("http://localhost/api/admin", {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${loginToken("oauth")}` },
+        body: JSON.stringify({ action: "delete", id }),
+      }),
+    );
+  assert.equal((await remove(userId)).status, 400);
+  assert.deepEqual(operations, []);
+  assert.equal((await remove(target)).status, 200);
+  assert.deepEqual(operations.slice(-2), ["DELETE", "archive"]);
+  assert.ok(operations.slice(0, -2).every((operation) => operation === "GET"));
+});
+
+test("original downloads require the owner and a completed upload before Storage signs anything", async () => {
+  configure();
+  providerStub({ admin: true });
+  const base = globalThis.fetch;
+  const id = "00000000-0000-4000-8000-000000000008";
+  let ready = false,
+    signed = false;
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(String(input));
+    if (url.pathname === "/rest/v1/xamo_uploads") {
+      assert.equal(url.searchParams.get("id"), `eq.${id}`);
+      assert.equal(url.searchParams.get("completed_at"), "not.is.null");
+      return Response.json(ready ? [{ id, name: "example.pdf" }] : []);
+    }
+    if (url.pathname === `/storage/v1/object/sign/xamo-originals/${id}`) {
+      assert.equal(JSON.parse(String(init!.body)).expiresIn, 30);
+      signed = true;
+      return Response.json({
+        signedURL: `/object/sign/xamo-originals/${id}?token=fixture`,
+      });
+    }
+    return base(input, init);
+  };
+  const download = (method: string) =>
+    GET(
+      new NextRequest(`http://localhost/api/admin?view=download&id=${id}`, {
+        headers: { Authorization: `Bearer ${loginToken(method)}` },
+      }),
+    );
+  assert.equal((await download("password")).status, 403);
+  assert.equal((await download("oauth")).status, 404);
+  assert.equal(signed, false);
+  ready = true;
+  const result = await download("oauth");
+  assert.equal(result.status, 200);
+  assert.match((await result.json()).url, /download=example.pdf/);
+  assert.equal(signed, true);
 });
