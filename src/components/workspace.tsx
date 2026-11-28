@@ -44,6 +44,7 @@ import { safeUrl } from "@/lib/chat";
 import { sizeLabel, type Attachment } from "@/lib/files";
 import { uploadFile } from "@/lib/upload";
 import { lines } from "@/lib/stream";
+import { speechText } from "@/lib/speech";
 
 type Source = { title: string; url: string };
 type Message = {
@@ -67,7 +68,6 @@ type Modal =
   | "settings"
   | "search"
   | "explore"
-  | "guide"
   | null;
 type Recognition = {
   lang: string;
@@ -545,7 +545,7 @@ export default function Workspace() {
     event.preventDefault();
     if (!supabase) {
       setAuthInfo(
-        "Accounts are not connected yet. Follow the Setup guide to configure Supabase, or continue as a guest.",
+        "Accounts are not connected yet. Please try again later, or continue as a guest.",
       );
       return;
     }
@@ -602,7 +602,7 @@ export default function Workspace() {
   async function googleLogin() {
     if (!supabase) {
       setAuthInfo(
-        "Google sign-in needs Supabase and a Google OAuth client. The Setup guide explains how to connect them.",
+        "Google sign-in is not connected yet. Please try again later.",
       );
       return;
     }
@@ -622,7 +622,7 @@ export default function Workspace() {
       setSpeaking(null);
       return;
     }
-    const utterance = new SpeechSynthesisUtterance(text.replace(/[*#`]/g, ""));
+    const utterance = new SpeechSynthesisUtterance(speechText(text));
     const langs: Record<string, string> = {
       English: "en-US",
       Urdu: "ur-PK",
@@ -1314,7 +1314,7 @@ export default function Workspace() {
         >
           <div
             ref={dialogRef}
-            className={`modal ${modal === "auth" ? "auth-modal" : ""} ${modal === "guide" ? "wide-modal" : ""}`}
+            className={`modal ${modal === "auth" ? "auth-modal" : ""}`}
             role="dialog"
             aria-modal="true"
             aria-labelledby="modal-title"
@@ -1716,11 +1716,6 @@ export default function Workspace() {
                       <Download size={15} />
                       Export chats
                     </button>
-                    <button onClick={() => setModal("guide")}>
-                      <BookOpen size={15} />
-                      Setup guide
-                      <ArrowUpRight size={13} />
-                    </button>
                   </div>
                   {user && (
                     <button
@@ -1760,90 +1755,6 @@ export default function Workspace() {
                       <Trash2 size={14} />
                     </button>
                   </details>
-                </div>
-              </>
-            )}
-            {modal === "guide" && (
-              <>
-                <span className="section-eyebrow">
-                  FROM FIRST SPARK TO FIRST LAUNCH
-                </span>
-                <h2 id="modal-title">Your 10-day launch plan.</h2>
-                <p className="modal-description">
-                  Start small. Connect the essentials. Build from there.
-                </p>
-                <div className="guide-steps">
-                  {[
-                    {
-                      day: "01–02",
-                      title: "Make this workspace yours",
-                      text: "Open this repository in VS Code. Run npm install, copy .env.example to .env.local, then run npm run dev. Guest chats and preferences work right away.",
-                    },
-                    {
-                      day: "03–04",
-                      title: "Connect AI and accounts",
-                      text: "Create Google AI Studio and Supabase projects. Set the environment variables listed in .env.example. Run supabase/schema.sql in the Supabase SQL editor. Live AI requires this quota setup.",
-                    },
-                    {
-                      day: "05–06",
-                      title: "Set up sign-in and your admin account",
-                      text: "In Supabase Auth, enable email confirmation and Google. Configure the Google OAuth client and callback URL. Open Admin panel and use Zaeem’s verified Google account. Run the admin activity migration and enable both Auth hooks.",
-                    },
-                    {
-                      day: "07–08",
-                      title: "Test the complete journey",
-                      text: "Test signup, email verification, Google login, password reset, AI replies, language choices, usage limits, and admin access. Turn on Web search in the composer to find live sources without a search API key.",
-                    },
-                    {
-                      day: "09–10",
-                      title: "Launch on Vercel",
-                      text: "Push your project to GitHub, import it into Vercel, and add environment variables. Set the production URL and redirect allowlist in Supabase. Vercel provides a vercel.app address; a custom domain can cost extra.",
-                    },
-                  ].map((step) => (
-                    <div className="guide-step" key={step.day}>
-                      <span>{step.day}</span>
-                      <div>
-                        <h3>{step.title}</h3>
-                        <p>{step.text}</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-                <div className="soft-notice">
-                  <ShieldCheck size={20} />
-                  <p>
-                    A website cannot open and close arbitrary apps or read
-                    private notifications. That needs a separately installed
-                    device companion, explicit permissions, and its own
-                    development phase. Free tiers have limits; unlimited usage
-                    and perfect language support cannot be promised.
-                  </p>
-                </div>
-                <div className="guide-links">
-                  <a
-                    href="https://aistudio.google.com/"
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Google AI Studio
-                    <ExternalLink size={13} />
-                  </a>
-                  <a
-                    href="https://supabase.com/dashboard"
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Supabase
-                    <ExternalLink size={13} />
-                  </a>
-                  <a
-                    href="https://vercel.com/new"
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Vercel
-                    <ExternalLink size={13} />
-                  </a>
                 </div>
               </>
             )}
